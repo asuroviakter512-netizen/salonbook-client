@@ -25,6 +25,47 @@ const initialForm = {
   description: "",
 };
 
+const LOCAL_SERVICE_IMAGES = {
+  facial: "/images/facial.jfif",
+  makeup: "/images/makeup.jfif",
+  nail: "/images/nail.jfif",
+  massage: "/images/massage.jfif",
+  hair: "/images/aaa.jfif",
+  facialCare: "/images/facial-care.jfif",
+};
+
+function getLocalServiceImage(service: Service) {
+  const name = service.name.toLowerCase();
+  const category = service.category.toLowerCase();
+  const value = `${name} ${category}`;
+
+  if (value.includes("makeup")) return LOCAL_SERVICE_IMAGES.makeup;
+
+  if (
+    value.includes("nail") ||
+    value.includes("manicure") ||
+    value.includes("pedicure")
+  ) {
+    return LOCAL_SERVICE_IMAGES.nail;
+  }
+
+  if (value.includes("massage") || value.includes("spa")) {
+    return LOCAL_SERVICE_IMAGES.massage;
+  }
+
+  if (value.includes("hair")) return LOCAL_SERVICE_IMAGES.hair;
+
+  if (value.includes("facial care")) {
+    return LOCAL_SERVICE_IMAGES.facialCare;
+  }
+
+  if (value.includes("facial") || value.includes("skin")) {
+    return LOCAL_SERVICE_IMAGES.facial;
+  }
+
+  return service.image || LOCAL_SERVICE_IMAGES.facial;
+}
+
 export default function ManageServicesPage() {
   const [services, setServices] = useState<Service[]>([]);
   const [search, setSearch] = useState("");
@@ -37,31 +78,12 @@ export default function ManageServicesPage() {
 
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isApplyingImages, setIsApplyingImages] = useState(false);
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  // Load all services
-  const fetchServices = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const response = await apiRequest("/api/services/admin/all");
-
-      setServices(response.services || []);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to load services. Please try again."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Load services when page opens
+  // Initial loading: asynchronous fetch inside effect
   useEffect(() => {
     let ignore = false;
 
@@ -95,6 +117,23 @@ export default function ManageServicesPage() {
     };
   }, []);
 
+  // Reload services after add, edit, delete or status change
+  const fetchServices = useCallback(async () => {
+    try {
+      const response = await apiRequest("/api/services/admin/all");
+      setServices(response.services || []);
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load services. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   function resetForm() {
     setFormData(initialForm);
     setImageFile(null);
@@ -112,7 +151,7 @@ export default function ManageServicesPage() {
       description: service.description || "",
     });
 
-    setCurrentImage(service.image || "");
+    setCurrentImage(getLocalServiceImage(service));
     setImageFile(null);
     setEditingId(service._id);
     setShowForm(true);
@@ -164,13 +203,10 @@ export default function ManageServicesPage() {
       }
 
       if (editingId) {
-        const response = await apiRequest(
-          `/api/services/${editingId}`,
-          {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          }
-        );
+        const response = await apiRequest(`/api/services/${editingId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
 
         setMessage(response.message || "Service updated successfully!");
       } else {
@@ -186,12 +222,51 @@ export default function ManageServicesPage() {
       await fetchServices();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to save service."
+        err instanceof Error ? err.message : "Failed to save service."
       );
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function saveAllLocalImages() {
+    if (services.length === 0) {
+      setError("No services found.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Do you want to save the matching local image paths for all services to the database?"
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+    setMessage("");
+    setIsApplyingImages(true);
+
+    try {
+      await Promise.all(
+        services.map((service) =>
+          apiRequest(`/api/services/${service._id}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              image: getLocalServiceImage(service),
+            }),
+          })
+        )
+      );
+
+      setMessage("Local service images saved to the database successfully!");
+      await fetchServices();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to save local service images."
+      );
+    } finally {
+      setIsApplyingImages(false);
     }
   }
 
@@ -214,9 +289,7 @@ export default function ManageServicesPage() {
       await fetchServices();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to delete service."
+        err instanceof Error ? err.message : "Failed to delete service."
       );
     }
   }
@@ -228,9 +301,7 @@ export default function ManageServicesPage() {
     try {
       const response = await apiRequest(
         `/api/services/${service._id}/status`,
-        {
-          method: "PATCH",
-        }
+        { method: "PATCH" }
       );
 
       setMessage(
@@ -331,6 +402,27 @@ export default function ManageServicesPage() {
           </div>
         </div>
 
+        <div className="mt-8 rounded-2xl border border-[#F8BBD0] bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-bold text-[#4A2635]">
+            Update Existing Service Images
+          </h2>
+
+          <p className="mt-2 text-sm text-[#805567]">
+            Match the existing services with the six images in your public/images folder and save their paths to the database.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => void saveAllLocalImages()}
+            disabled={isApplyingImages || loading || services.length === 0}
+            className="mt-4 rounded-full bg-[#E91E63] px-6 py-3 font-bold text-white hover:bg-[#C2185B] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isApplyingImages
+              ? "Saving Images..."
+              : "Save All 6 Images to Database"}
+          </button>
+        </div>
+
         {showForm && (
           <section className="mt-8 rounded-3xl bg-white p-6 shadow-md md:p-8">
             <h2 className="mb-6 text-2xl font-bold text-[#4A2635]">
@@ -350,10 +442,7 @@ export default function ManageServicesPage() {
                   required
                   value={formData.name}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      name: e.target.value,
-                    })
+                    setFormData({ ...formData, name: e.target.value })
                   }
                   placeholder="Enter service name"
                   className="w-full rounded-xl border border-[#F8BBD0] px-4 py-3 outline-none focus:border-[#E91E63]"
@@ -368,10 +457,7 @@ export default function ManageServicesPage() {
                 <select
                   value={formData.category}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      category: e.target.value,
-                    })
+                    setFormData({ ...formData, category: e.target.value })
                   }
                   className="w-full rounded-xl border border-[#F8BBD0] px-4 py-3 outline-none focus:border-[#E91E63]"
                 >
@@ -395,10 +481,7 @@ export default function ManageServicesPage() {
                   step="0.01"
                   value={formData.price}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      price: e.target.value,
-                    })
+                    setFormData({ ...formData, price: e.target.value })
                   }
                   placeholder="Enter price"
                   className="w-full rounded-xl border border-[#F8BBD0] px-4 py-3 outline-none focus:border-[#E91E63]"
@@ -417,10 +500,7 @@ export default function ManageServicesPage() {
                   step="1"
                   value={formData.duration}
                   onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      duration: e.target.value,
-                    })
+                    setFormData({ ...formData, duration: e.target.value })
                   }
                   placeholder="e.g. 45"
                   className="w-full rounded-xl border border-[#F8BBD0] px-4 py-3 outline-none focus:border-[#E91E63]"
@@ -529,7 +609,7 @@ export default function ManageServicesPage() {
             <p className="py-8 text-center text-[#805567]">
               Loading services...
             </p>
-          ) : error ? (
+          ) : error && services.length === 0 ? (
             <div className="py-8 text-center">
               <p className="font-semibold text-red-600">
                 Unable to load services.
@@ -551,16 +631,14 @@ export default function ManageServicesPage() {
                   className="flex flex-col justify-between gap-4 rounded-2xl border border-[#F8D5E0] p-5 md:flex-row md:items-center"
                 >
                   <div className="flex flex-col gap-4 sm:flex-row">
-                    {service.image && (
-                      <Image
-                        src={service.image}
-                        alt={service.name}
-                        width={120}
-                        height={100}
-                        unoptimized
-                        className="h-24 w-28 rounded-xl object-cover"
-                      />
-                    )}
+                    <Image
+                      src={getLocalServiceImage(service)}
+                      alt={service.name}
+                      width={120}
+                      height={100}
+                      unoptimized
+                      className="h-24 w-28 rounded-xl object-cover"
+                    />
 
                     <div>
                       <h3 className="text-lg font-bold text-[#4A2635]">

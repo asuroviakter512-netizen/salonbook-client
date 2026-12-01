@@ -1,6 +1,6 @@
 
 const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+  process.env.NEXT_PUBLIC_API_URL || "https://salonbook-server-1-kd12.onrender.com"
 ).replace(/\/+$/, "");
 
 export const apiRequest = async (
